@@ -2,6 +2,17 @@ provider "aws" {
   region = "us-east-1"
 }
 
+data "aws_vpc" "default" {
+  default = true
+}
+
+data "aws_subnets" "default_vpc" {
+  filter {
+    name   = "vpc-id"
+    values = [data.aws_vpc.default.id]
+  }
+}
+
 # ==========================================
 # SECURITY GROUP
 # ==========================================
@@ -9,7 +20,7 @@ provider "aws" {
 resource "aws_security_group" "mi-sg-rds" {
   name        = "mi-security-group-rds"
   description = "Security Group PostgreSQL"
-  vpc_id      = "vpc-0b4e3ec247ede4cc9"
+  vpc_id      = data.aws_vpc.default.id
 
   tags = {
     Name = "SG-RDS"
@@ -19,7 +30,7 @@ resource "aws_security_group" "mi-sg-rds" {
 # Permitir conexiones PostgreSQL desde la VPC
 resource "aws_vpc_security_group_ingress_rule" "postgresql" {
   security_group_id = aws_security_group.mi-sg-rds.id
-  cidr_ipv4         = "172.31.0.0/16"
+  cidr_ipv4         = data.aws_vpc.default.cidr_block
   from_port         = 5432
   to_port           = 5432
   ip_protocol       = "tcp"
@@ -30,12 +41,8 @@ resource "aws_vpc_security_group_ingress_rule" "postgresql" {
 # ==========================================
 
 resource "aws_db_subnet_group" "mi-subnet-group" {
-  name = "mi-subnet-group-rds"
-  subnet_ids = [
-    "subnet-0093019b13f149188",
-    "subnet-0e328935b6f3f51d7",
-    "subnet-0a01f1d0884d60c66"
-  ]
+  name       = "mi-subnet-group-rds"
+  subnet_ids = data.aws_subnets.default_vpc.ids
 
   tags = {
     Name = "Mi-Subnet-Group-RDS"
@@ -58,12 +65,11 @@ resource "aws_rds_cluster" "mi-cluster" {
   iops              = 1000
 
   # Base de datos
-  database_name   = "database-1"
+  database_name   = "database1"
   master_username = "postgres"
   master_password = "jpchambac"
   port            = 5432
 
-  # Configuracion de red (sin availability_zones para que RDS elija AZs validas)
   db_subnet_group_name = aws_db_subnet_group.mi-subnet-group.name
   vpc_security_group_ids = [
     aws_security_group.mi-sg-rds.id
@@ -71,15 +77,19 @@ resource "aws_rds_cluster" "mi-cluster" {
 
   publicly_accessible = false
 
-  # Backups y seguridad
   backup_retention_period = 1
   storage_encrypted       = true
 
-  # Facilitar la eliminacion en el taller
   skip_final_snapshot = true
   deletion_protection = false
 
   tags = {
     Name = "Mi-Cluster-PostgreSQL"
   }
+
 }
+
+ resource "aws_db_cluster_snapshot" "mi-backup-jc" {
+    db_cluster_identifier = aws_rds_cluster.mi-cluster.id
+    db_cluster_snapshot_identifier = "mi-cluster-snapshot-22122027"
+  }
